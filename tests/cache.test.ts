@@ -84,7 +84,7 @@ test("scanAllSessions caches results with 0o600, hits cache on warm run, detects
 });
 
 
-test("same-metadata rewrite returns a stale cached record", async () => {
+test("same-metadata rewrite returns fresh data", async () => {
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), "pi-stats-false-hit-"));
   try {
     const agentDir = path.join(tmpDir, "agent");
@@ -109,10 +109,7 @@ test("same-metadata rewrite returns a stale cached record", async () => {
     assert.equal(after.size, before.size);
     assert.equal(after.mtimeMs, before.mtimeMs);
     const cached = await scanAllSessions({ agentDir });
-    // Characterizes the current bug; update this when content is verified.
-    assert.equal(cached.stats.cacheHits, 1);
-    assert.equal(cached.stats.filesParsed, 0);
-    assert.equal(cached.sessions[0].modelCalls[0].usage.input, 100);
+    assert.equal(cached.sessions[0].modelCalls[0].usage.input, 999);
     const fresh = await scanAllSessions({ agentDir, forceRescan: true });
     assert.equal(fresh.stats.filesParsed, 1);
     assert.equal(fresh.sessions[0].modelCalls[0].usage.input, 999);

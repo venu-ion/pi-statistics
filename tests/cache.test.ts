@@ -82,3 +82,41 @@ test("scanAllSessions caches results with 0o600, hits cache on warm run, detects
     await rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test("same-metadata rewrite returns a stale cached record", async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "pi-stats-false-hit-"));
+  try {
+    const agentDir = path.join(tmpDir, "agent");
+    const sessionsDir = path.join(agentDir, "sessions", "proj");
+    await mkdir(sessionsDir, { recursive: true });
+    const file = path.join(sessionsDir, "s1.jsonl");
+    const initial = makeSessionJsonl("s1", 100);
+    const rewritten = makeSessionJsonl("s1", 999);
+    assert.equal(Buffer.byteLength(initial), Buffer.byteLength(rewritten));
+    const { utimes } = await import("node:fs/promises");
+    const fixedTime = new Date("2026-01-01T00:00:00.000Z");
+    await writeFile(file, initial);
+    await utimes(file, fixedTime, fixedTime);
+    const before = await stat(file);
+    const cold = await scanAllSessions({ agentDir });
+    assert.equal(cold.stats.filesParsed, 1);
+    assert.equal(cold.sessions.length, 1);
+    assert.equal(cold.sessions[0].modelCalls[0].usage.input, 100);
+    await writeFile(file, rewritten);
+    await utimes(file, fixedTime, fixedTime);
+    const after = await stat(file);
+    assert.equal(after.size, before.size);
+    assert.equal(after.mtimeMs, before.mtimeMs);
+    const cached = await scanAllSessions({ agentDir });
+    // Characterizes the current bug; update this when content is verified.
+    assert.equal(cached.stats.cacheHits, 1);
+    assert.equal(cached.stats.filesParsed, 0);
+    assert.equal(cached.sessions[0].modelCalls[0].usage.input, 100);
+    const fresh = await scanAllSessions({ agentDir, forceRescan: true });
+    assert.equal(fresh.stats.filesParsed, 1);
+    assert.equal(fresh.sessions[0].modelCalls[0].usage.input, 999);
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+});
